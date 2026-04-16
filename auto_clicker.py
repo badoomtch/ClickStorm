@@ -299,10 +299,12 @@ class AutoClickerApp:
         self.engine = ClickerEngine()
         self.engine.on_status_change = self._on_status_change
         self.engine.on_click_update = self._on_click_update
-        self.hotkey = parse_hotkey("f6")
-        self.hotkey_name = "F6"
+        self.toggle_hotkey = parse_hotkey("f6")
+        self.toggle_hotkey_name = "F6"
+        self.hold_hotkey = parse_hotkey("f7")
+        self.hold_hotkey_name = "F7"
         self.tray_icon = None
-        self._recording_hotkey = False
+        self._recording_hotkey = None  # None, "toggle", or "hold"
         self._hold_active = False
         self._build_ui()
         self._start_hotkey_listener()
@@ -353,7 +355,7 @@ class AutoClickerApp:
 
         # ── Toggle button ─────────────────────────────────────────────────
         self.toggle_btn = ctk.CTkButton(
-            self.root, text=f"Start  ({self.hotkey_name})", height=50,
+            self.root, text=f"Start  ({self.toggle_hotkey_name})", height=50,
             font=("Segoe UI", 15, "bold"), corner_radius=10,
             fg_color=COL_GREEN, hover_color="#81d694", text_color=COL_BASE,
             command=self._toggle
@@ -424,15 +426,7 @@ class AutoClickerApp:
         ctk.CTkLabel(limit_row, text="clicks", font=("Segoe UI", 11),
                       text_color=COL_SUBTEXT).pack(side="left", padx=8)
 
-        # Hold mode
-        self.hold_mode_var = ctk.BooleanVar(value=False)
-        ctk.CTkCheckBox(
-            card2, text="Hold mode (hold hotkey to click, release to stop)",
-            variable=self.hold_mode_var,
-            font=("Segoe UI", 11), text_color=COL_TEXT,
-            fg_color=COL_PEACH, hover_color=COL_PEACH,
-            command=self._update_engine
-        ).pack(anchor="w", pady=(0, 4))
+        # (Hold mode is controlled by a separate hotkey now)
 
         # ── Location card ─────────────────────────────────────────────────
         card3 = self._make_card(content)
@@ -468,26 +462,53 @@ class AutoClickerApp:
             font=("Segoe UI", 11, "bold"), command=self._pick_area
         )
 
-        # ── Hotkey card ───────────────────────────────────────────────────
+        # ── Hotkeys card ──────────────────────────────────────────────────
         card4 = self._make_card(content)
+        self._add_label(card4, "Hotkeys")
 
-        hk_row = ctk.CTkFrame(card4, fg_color="transparent")
-        hk_row.pack(fill="x")
-        ctk.CTkLabel(hk_row, text="Toggle Hotkey", font=("Segoe UI", 12, "bold"),
-                      text_color=COL_SUBTEXT).pack(side="left")
+        # Toggle hotkey row
+        toggle_hk_row = ctk.CTkFrame(card4, fg_color="transparent")
+        toggle_hk_row.pack(fill="x", pady=(0, 10))
+        ctk.CTkLabel(toggle_hk_row, text="Toggle", font=("Segoe UI", 11),
+                      text_color=COL_SUBTEXT, width=50).pack(side="left")
 
-        self.hotkey_btn = ctk.CTkButton(
-            hk_row, text="Change", width=80, height=30, corner_radius=6,
+        self.toggle_hotkey_btn = ctk.CTkButton(
+            toggle_hk_row, text="Change", width=72, height=28, corner_radius=6,
             fg_color=COL_SURFACE1, hover_color=COL_BLUE, text_color=COL_TEXT,
-            font=("Segoe UI", 11), command=self._start_hotkey_record
+            font=("Segoe UI", 10), command=lambda: self._start_hotkey_record("toggle")
         )
-        self.hotkey_btn.pack(side="right")
+        self.toggle_hotkey_btn.pack(side="right")
 
-        self.hotkey_display = ctk.CTkLabel(
-            hk_row, text=self.hotkey_name, font=("Segoe UI", 16, "bold"),
+        self.toggle_hotkey_display = ctk.CTkLabel(
+            toggle_hk_row, text=self.toggle_hotkey_name, font=("Segoe UI", 15, "bold"),
             text_color=COL_GREEN
         )
-        self.hotkey_display.pack(side="right", padx=12)
+        self.toggle_hotkey_display.pack(side="right", padx=10)
+
+        ctk.CTkLabel(toggle_hk_row, text="Press to start/stop clicking",
+                      font=("Segoe UI", 10), text_color=COL_SURFACE2).pack(side="left", padx=(8, 0))
+
+        # Hold hotkey row
+        hold_hk_row = ctk.CTkFrame(card4, fg_color="transparent")
+        hold_hk_row.pack(fill="x", pady=(0, 4))
+        ctk.CTkLabel(hold_hk_row, text="Hold", font=("Segoe UI", 11),
+                      text_color=COL_SUBTEXT, width=50).pack(side="left")
+
+        self.hold_hotkey_btn = ctk.CTkButton(
+            hold_hk_row, text="Change", width=72, height=28, corner_radius=6,
+            fg_color=COL_SURFACE1, hover_color=COL_PEACH, text_color=COL_TEXT,
+            font=("Segoe UI", 10), command=lambda: self._start_hotkey_record("hold")
+        )
+        self.hold_hotkey_btn.pack(side="right")
+
+        self.hold_hotkey_display = ctk.CTkLabel(
+            hold_hk_row, text=self.hold_hotkey_name, font=("Segoe UI", 15, "bold"),
+            text_color=COL_PEACH
+        )
+        self.hold_hotkey_display.pack(side="right", padx=10)
+
+        ctk.CTkLabel(hold_hk_row, text="Hold to click, release to stop",
+                      font=("Segoe UI", 10), text_color=COL_SURFACE2).pack(side="left", padx=(8, 0))
 
         # ── Bottom bar ────────────────────────────────────────────────────
         bottom = ctk.CTkFrame(content, fg_color="transparent")
@@ -650,7 +671,6 @@ class AutoClickerApp:
         e.double_click = self.double_click_var.get()
         e.click_mode = self.mode_var.get()
         e.location_mode = self.loc_var.get()
-        e.hold_mode = self.hold_mode_var.get()
 
         try:
             e.click_limit = max(0, int(self.limit_var.get()))
@@ -682,14 +702,14 @@ class AutoClickerApp:
             if active:
                 self.status_label.configure(text="CLICKING", text_color=COL_GREEN)
                 self.toggle_btn.configure(
-                    text=f"Stop  ({self.hotkey_name})",
+                    text=f"Stop  ({self.toggle_hotkey_name})",
                     fg_color=COL_RED, hover_color="#e07080"
                 )
                 self._update_tray_icon(True)
             else:
                 self.status_label.configure(text="IDLE", text_color=COL_SUBTEXT)
                 self.toggle_btn.configure(
-                    text=f"Start  ({self.hotkey_name})",
+                    text=f"Start  ({self.toggle_hotkey_name})",
                     fg_color=COL_GREEN, hover_color="#81d694"
                 )
                 self._update_tray_icon(False)
@@ -725,16 +745,16 @@ class AutoClickerApp:
             if self._recording_hotkey:
                 self._finish_hotkey_record(key)
                 return
-            if key == self.hotkey:
-                if self.engine.hold_mode:
-                    if not self._hold_active:
-                        self._hold_active = True
-                        self.root.after(0, self._start_hold)
-                else:
-                    self.root.after(0, self._toggle)
+            # Toggle hotkey
+            if key == self.toggle_hotkey:
+                self.root.after(0, self._toggle)
+            # Hold hotkey
+            elif key == self.hold_hotkey and not self._hold_active:
+                self._hold_active = True
+                self.root.after(0, self._start_hold)
 
         def on_release(key):
-            if key == self.hotkey and self.engine.hold_mode and self._hold_active:
+            if key == self.hold_hotkey and self._hold_active:
                 self._hold_active = False
                 self.root.after(0, self._stop_hold)
 
@@ -751,30 +771,47 @@ class AutoClickerApp:
         if self.engine.active:
             self.engine.stop()
 
-    def _start_hotkey_record(self):
-        self._recording_hotkey = True
-        self.hotkey_btn.configure(text="Press key...")
-        self.hotkey_display.configure(text="...", text_color=COL_YELLOW)
+    def _start_hotkey_record(self, which):
+        """which is 'toggle' or 'hold'"""
+        self._recording_hotkey = which
+        if which == "toggle":
+            self.toggle_hotkey_btn.configure(text="Press key...")
+            self.toggle_hotkey_display.configure(text="...", text_color=COL_YELLOW)
+        else:
+            self.hold_hotkey_btn.configure(text="Press key...")
+            self.hold_hotkey_display.configure(text="...", text_color=COL_YELLOW)
 
     def _finish_hotkey_record(self, key):
-        self._recording_hotkey = False
-        self.hotkey = key
+        which = self._recording_hotkey
+        self._recording_hotkey = None
+
         if isinstance(key, Key):
             name = key.name.upper().replace("_", " ")
         elif isinstance(key, KeyCode) and key.char:
             name = key.char.upper()
         else:
             name = str(key).upper()
-        self.hotkey_name = name
-        self.root.after(0, lambda: self._apply_hotkey_display(name))
 
-    def _apply_hotkey_display(self, name):
-        self.hotkey_display.configure(text=name, text_color=COL_GREEN)
-        self.hotkey_btn.configure(text="Change")
+        if which == "toggle":
+            self.toggle_hotkey = key
+            self.toggle_hotkey_name = name
+            self.root.after(0, lambda: self._apply_toggle_hotkey_display(name))
+        else:
+            self.hold_hotkey = key
+            self.hold_hotkey_name = name
+            self.root.after(0, lambda: self._apply_hold_hotkey_display(name))
+
+    def _apply_toggle_hotkey_display(self, name):
+        self.toggle_hotkey_display.configure(text=name, text_color=COL_GREEN)
+        self.toggle_hotkey_btn.configure(text="Change")
         if self.engine.active:
             self.toggle_btn.configure(text=f"Stop  ({name})")
         else:
             self.toggle_btn.configure(text=f"Start  ({name})")
+
+    def _apply_hold_hotkey_display(self, name):
+        self.hold_hotkey_display.configure(text=name, text_color=COL_PEACH)
+        self.hold_hotkey_btn.configure(text="Change")
 
     # ── System tray ───────────────────────────────────────────────────────
 
